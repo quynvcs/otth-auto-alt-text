@@ -1,0 +1,51 @@
+
+    .status-processed {
+        color: #2fb344;
+        font-weight: bold;
+    }
+    .status-pending {
+        color: #666;
+    }
+    .post-status {
+        padding: 3px 8px;
+        border-radius: 3px;
+        font-size: 12px;
+    }
+    .post-status-publish {
+        background: #2fb344;
+        color: white;
+    }
+    .post-status-draft {
+        background: #666;
+        color: white;
+    }
+    .post-status-pending {
+        background: #f0ad4e;
+        color: white;
+    }
+    .post-status-private {
+        background: #5bc0de;
+        color: white;
+    }
+    .row-actions {
+        visibility: hidden;
+        font-size: 12px;
+        color: #666;
+        padding: 2px 0;
+    }
+    .row-actions a {
+        text-decoration: none;
+    }
+    tr:hover .row-actions {
+        visibility: visible;
+    }
+    .row-actions .edit a {
+        color: #0073aa;
+    }
+    .row-actions .view a {
+        color: #006505;
+    }
+    .row-actions .reset a {
+        color: #d63638;
+    }
+    
