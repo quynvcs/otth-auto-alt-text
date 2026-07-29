@@ -1,51 +1,281 @@
+.otth-alt-text-wrap .description {
+    margin: 4px 0 20px;
+    color: #646970;
+    font-size: 14px;
+}
 
-    .status-processed {
-        color: #2fb344;
-        font-weight: bold;
-    }
-    .status-pending {
-        color: #666;
-    }
-    .post-status {
-        padding: 3px 8px;
-        border-radius: 3px;
-        font-size: 12px;
-    }
-    .post-status-publish {
-        background: #2fb344;
-        color: white;
-    }
-    .post-status-draft {
-        background: #666;
-        color: white;
-    }
-    .post-status-pending {
-        background: #f0ad4e;
-        color: white;
-    }
-    .post-status-private {
-        background: #5bc0de;
-        color: white;
-    }
-    .row-actions {
-        visibility: hidden;
-        font-size: 12px;
-        color: #666;
-        padding: 2px 0;
-    }
-    .row-actions a {
-        text-decoration: none;
-    }
-    tr:hover .row-actions {
-        visibility: visible;
-    }
-    .row-actions .edit a {
-        color: #0073aa;
-    }
-    .row-actions .view a {
-        color: #006505;
-    }
-    .row-actions .reset a {
-        color: #d63638;
-    }
-    
+/* Thẻ thống kê tổng quan */
+.otth-stats-row {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.otth-stat-card {
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-left: 4px solid #8c8f94;
+    border-radius: 4px;
+    padding: 14px 18px;
+    min-width: 140px;
+}
+
+.otth-stat-card.is-processed {
+    border-left-color: #2fb344;
+}
+
+.otth-stat-card.is-pending {
+    border-left-color: #f0ad4e;
+}
+
+.otth-stat-number {
+    display: block;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: #1d2327;
+}
+
+.otth-stat-label {
+    display: block;
+    font-size: 12px;
+    color: #646970;
+    margin-top: 2px;
+}
+
+.otth-notice-area:empty {
+    margin: 0;
+}
+
+.otth-notice-area .notice {
+    margin: 0 0 15px;
+}
+
+/* Thanh công cụ / bộ lọc */
+.otth-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+}
+
+.otth-filter-form {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.otth-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.otth-filter-field label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.otth-clear-filter {
+    font-size: 13px;
+    color: #d63638;
+    text-decoration: none;
+    align-self: center;
+}
+
+.otth-clear-filter:hover {
+    text-decoration: underline;
+}
+
+.otth-total-count {
+    font-size: 13px;
+    color: #646970;
+    white-space: nowrap;
+}
+
+/* Thanh tiến trình */
+.otth-progress {
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+}
+
+.otth-progress-bar {
+    background: #f0f0f1;
+    border-radius: 3px;
+    height: 8px;
+    overflow: hidden;
+}
+
+.otth-progress-bar-fill {
+    background: #2271b1;
+    height: 100%;
+    width: 0%;
+    transition: width 0.25s ease;
+}
+
+.otth-progress p {
+    margin: 8px 0 0;
+    font-size: 13px;
+    color: #1d2327;
+}
+
+/* Thanh hành động hàng loạt */
+.otth-bulk-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-bottom: none;
+    border-radius: 4px 4px 0 0;
+    padding: 10px 16px;
+}
+
+.otth-select-all-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.otth-selected-count {
+    font-size: 13px;
+    color: #646970;
+    flex: 1;
+}
+
+.otth-bulk-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.otth-bulk-bar-actions .button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.otth-bulk-bar-actions .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+/* Bảng danh sách */
+.otth-table {
+    border-top: none;
+    border-radius: 0 0 4px 4px;
+}
+
+.otth-table .column-title a {
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.otth-table .column-title a:hover {
+    color: #2271b1;
+}
+
+.otth-table tr.is-processed {
+    background-color: #f6fdf7;
+}
+
+/* Badge trạng thái xử lý */
+.otth-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.otth-badge.is-processed {
+    background: #edfaef;
+    color: #2fb344;
+}
+
+.otth-badge.is-pending {
+    background: #fef8ee;
+    color: #b5750a;
+}
+
+.post-status {
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+}
+
+.post-status-publish {
+    background: #edfaef;
+    color: #2fb344;
+}
+
+.post-status-draft {
+    background: #f0f0f1;
+    color: #50575e;
+}
+
+.post-status-pending {
+    background: #fef8ee;
+    color: #b5750a;
+}
+
+.post-status-private {
+    background: #e7f4fb;
+    color: #0a5a83;
+}
+
+.row-actions {
+    font-size: 12px;
+    color: #646970;
+    padding: 2px 0;
+    opacity: 0.65;
+    transition: opacity 0.15s ease;
+}
+
+.row-actions a {
+    text-decoration: none;
+}
+
+tr:hover .row-actions,
+tr:focus-within .row-actions {
+    opacity: 1;
+}
+
+.row-actions .edit a {
+    color: #0073aa;
+}
+
+.row-actions .view a {
+    color: #006505;
+}
+
+.row-actions .reset a {
+    color: #d63638;
+}
+
+/* Trạng thái rỗng */
+.otth-empty-state {
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-top: none;
+    border-radius: 0 0 4px 4px;
+    padding: 40px 16px;
+    text-align: center;
+    color: #646970;
+}

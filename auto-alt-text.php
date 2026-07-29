@@ -14,23 +14,187 @@ class AutoAltTextBasic {
     const META_KEY_PROCESSED = '_auto_alt_processed';
     const META_KEY_PROCESSED_DATE = '_auto_alt_processed_date';
     const META_KEY_IMAGES_COUNT = '_processed_images_count';
+    const OPTION_IMAGE_REDIRECTS = 'otth_alt_text_image_redirects';
+    const LOCK_PREFIX = 'otth_alt_lock_';
+    const AJAX_NONCE_ACTION = 'otth_alt_text_ajax';
+    const META_KEY_AUTO_PROCESS = '_otth_auto_process_on_publish';
+    const AUTO_PROCESS_NONCE_ACTION = 'otth_auto_process_meta_box';
 
     public function __construct() {
         add_action('admin_menu', array($this, 'add_plugin_menu'));
-        add_action('admin_post_process_post_images', array($this, 'process_post_images'));
-        add_action('admin_post_reset_processed_posts', array($this, 'reset_processed_posts'));
+        add_action('wp_ajax_otth_process_post', array($this, 'ajax_process_post'));
+        add_action('wp_ajax_otth_reset_post', array($this, 'ajax_reset_post'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_admin_scripts'));
         add_filter('manage_edit-post_columns', array($this, 'add_images_column'));
         add_action('manage_post_posts_custom_column', array($this, 'render_images_column'), 10, 2);
         add_filter('manage_edit-post_sortable_columns', array($this, 'make_images_column_sortable'));
         add_action('pre_get_posts', array($this, 'sort_by_images_count'));
+        add_action('template_redirect', array($this, 'maybe_redirect_renamed_image'));
+        add_action('add_meta_boxes', array($this, 'add_process_meta_box'));
+        add_action('save_post_post', array($this, 'save_process_meta_box'));
+        add_action('transition_post_status', array($this, 'maybe_auto_process_on_publish'), 10, 3);
+        add_action('admin_notices', array($this, 'show_auto_process_notice'));
+    }
+
+    public function add_process_meta_box() {
+        add_meta_box(
+            'otth_auto_process',
+            'Auto Image Attributes',
+            array($this, 'render_process_meta_box'),
+            'post',
+            'side',
+            'default'
+        );
+    }
+
+    public function render_process_meta_box($post) {
+        wp_nonce_field(self::AUTO_PROCESS_NONCE_ACTION, 'otth_auto_process_nonce');
+        $checked = get_post_meta($post->ID, self::META_KEY_AUTO_PROCESS, true);
+        $already_processed = get_post_meta($post->ID, self::META_KEY_PROCESSED, true);
+        ?>
+        <label style="display:flex; align-items:flex-start; gap:6px;">
+            <input type="checkbox" name="otth_auto_process_on_publish" value="1" <?php checked($checked, '1'); ?>>
+            <span>Tự động xử lý ảnh (gắn alt + đổi tên chuẩn SEO) ngay sau khi Xuất bản</span>
+        </label>
+        <?php if ($already_processed) : ?>
+            <p class="description" style="margin-top:6px;">Bài viết này đã được xử lý trước đó, sẽ không xử lý lại.</p>
+        <?php else : ?>
+            <p class="description" style="margin-top:6px;">Nếu không chọn, bạn có thể xử lý sau tại trang <strong>Auto Image Attributes</strong>.</p>
+        <?php endif;
+    }
+
+    public function save_process_meta_box($post_id) {
+        if (!isset($_POST['otth_auto_process_nonce']) ||
+            !wp_verify_nonce($_POST['otth_auto_process_nonce'], self::AUTO_PROCESS_NONCE_ACTION)) {
+            return;
+        }
+
+        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
+            return;
+        }
+
+        if (!current_user_can('edit_post', $post_id)) {
+            return;
+        }
+
+        if (!empty($_POST['otth_auto_process_on_publish'])) {
+            update_post_meta($post_id, self::META_KEY_AUTO_PROCESS, '1');
+        } else {
+            delete_post_meta($post_id, self::META_KEY_AUTO_PROCESS);
+        }
+    }
+
+    public function maybe_auto_process_on_publish($new_status, $old_status, $post) {
+        if ($post->post_type !== 'post' || $new_status !== 'publish' || $old_status === 'publish') {
+            return;
+        }
+
+        if (wp_is_post_autosave($post) || wp_is_post_revision($post)) {
+            return;
+        }
+
+        // Ưu tiên đọc trực tiếp từ $_POST vì hook này chạy trước save_post (meta box
+        // chưa kịp lưu); nếu request không có nonce (VD: WP-Cron publish bài hẹn giờ),
+        // dùng lại giá trị đã lưu từ lần sửa gần nhất.
+        if (isset($_POST['otth_auto_process_nonce']) &&
+            wp_verify_nonce($_POST['otth_auto_process_nonce'], self::AUTO_PROCESS_NONCE_ACTION)) {
+            $should_auto_process = !empty($_POST['otth_auto_process_on_publish']);
+        } else {
+            $should_auto_process = (bool) get_post_meta($post->ID, self::META_KEY_AUTO_PROCESS, true);
+        }
+
+        if (!$should_auto_process || get_post_meta($post->ID, self::META_KEY_PROCESSED, true)) {
+            return;
+        }
+
+        $count = $this->update_post_image_alts($post->ID);
+        set_transient('otth_auto_process_notice_' . $post->ID, $count, 60);
+    }
+
+    public function show_auto_process_notice() {
+        global $pagenow;
+        if ($pagenow !== 'post.php' || empty($_GET['post'])) {
+            return;
+        }
+
+        $post_id = intval($_GET['post']);
+        $count = get_transient('otth_auto_process_notice_' . $post_id);
+        if ($count === false) {
+            return;
+        }
+
+        delete_transient('otth_auto_process_notice_' . $post_id);
+        printf(
+            '<div class="notice notice-success is-dismissible"><p>Auto Image Attributes: đã tự động gắn alt và đổi tên %d ảnh sau khi xuất bản.</p></div>',
+            intval($count)
+        );
     }
 
     public function enqueue_admin_scripts($hook) {
         if ('toplevel_page_auto-alt-text' !== $hook) {
             return;
         }
-        wp_enqueue_style('auto-alt-text-style', plugins_url('css/style.css', __FILE__));
+
+        // filemtime làm version: mỗi lần sửa CSS/JS trình duyệt tự nhận bản mới,
+        // không cần nhớ bump số version thủ công (tránh dính cache cũ).
+        $style_file = plugin_dir_path(__FILE__) . 'css/style.css';
+        $script_file = plugin_dir_path(__FILE__) . 'js/admin.js';
+
+        wp_enqueue_style('auto-alt-text-style', plugins_url('css/style.css', __FILE__), array(), file_exists($style_file) ? filemtime($style_file) : false);
+        wp_enqueue_style('dashicons');
+        wp_enqueue_script('auto-alt-text-admin', plugins_url('js/admin.js', __FILE__), array(), file_exists($script_file) ? filemtime($script_file) : false, true);
+        wp_localize_script('auto-alt-text-admin', 'otthAltText', array(
+            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'nonce' => wp_create_nonce(self::AJAX_NONCE_ACTION),
+        ));
+    }
+
+    // Ảnh đã đổi tên trong quá khứ 404 trên URL cũ; WP vẫn route request vào đây
+    // (rewrite rule mặc định !-f), nên bắt và 301 sang URL mới để giữ index/backlink.
+    public function maybe_redirect_renamed_image() {
+        if (!is_404()) {
+            return;
+        }
+
+        $request_path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+        if (!$request_path) {
+            return;
+        }
+
+        $upload_dir = wp_upload_dir();
+        $base_path = parse_url($upload_dir['baseurl'], PHP_URL_PATH);
+        if (strpos($request_path, $base_path) !== 0) {
+            return;
+        }
+
+        $relative = ltrim(substr($request_path, strlen($base_path)), '/');
+        $map = get_option(self::OPTION_IMAGE_REDIRECTS, array());
+        if (!isset($map[$relative])) {
+            return;
+        }
+
+        $target = $map[$relative];
+        $seen = array($relative => true);
+        while (isset($map[$target]) && empty($seen[$target])) {
+            $seen[$target] = true;
+            $target = $map[$target];
+        }
+
+        wp_safe_redirect($upload_dir['baseurl'] . '/' . $target, 301);
+        exit;
+    }
+
+    private function acquire_lock($post_id) {
+        $key = self::LOCK_PREFIX . $post_id;
+        if (get_transient($key)) {
+            return false;
+        }
+        set_transient($key, 1, 60);
+        return true;
+    }
+
+    private function release_lock($post_id) {
+        delete_transient(self::LOCK_PREFIX . $post_id);
     }
 
     public function add_plugin_menu() {
@@ -52,7 +216,12 @@ class AutoAltTextBasic {
     public function render_images_column($column, $post_id) {
         if ($column === 'images_count') {
             $count = get_post_meta($post_id, self::META_KEY_IMAGES_COUNT, true);
-            echo $count ? esc_html($count) : '0';
+            if ($count === '') {
+                $post = get_post($post_id);
+                preg_match_all('/<img[^>]+>/i', $post->post_content, $matches);
+                $count = count($matches[0]);
+            }
+            echo esc_html($count ?: '0');
         }
     }
 
@@ -107,13 +276,25 @@ class AutoAltTextBasic {
         $total_posts = $query->found_posts;
         $total_pages = ceil($total_posts / $posts_per_page);
 
-        if (isset($_GET['message'])) {
-            if ($_GET['message'] === 'success') {
-                echo '<div class="notice notice-success is-dismissible"><p>Xử lý thành công!</p></div>';
-            } elseif ($_GET['message'] === 'reset_success') {
-                echo '<div class="notice notice-success is-dismissible"><p>Đặt lại trạng thái thành công!</p></div>';
-            }
-        }
+        $stats_all = new WP_Query(array(
+            'post_type' => 'post',
+            'post_status' => array('publish', 'draft', 'pending'),
+            'posts_per_page' => 1,
+            'fields' => 'ids',
+        ));
+        $stats_total = $stats_all->found_posts;
+
+        $stats_processed_query = new WP_Query(array(
+            'post_type' => 'post',
+            'post_status' => array('publish', 'draft', 'pending'),
+            'posts_per_page' => 1,
+            'fields' => 'ids',
+            'meta_query' => array(
+                array('key' => self::META_KEY_PROCESSED, 'value' => '1', 'compare' => '=')
+            ),
+        ));
+        $stats_processed = $stats_processed_query->found_posts;
+        $stats_pending = $stats_total - $stats_processed;
 
         $this->filter_status = $filter_status;
         $this->filter_publish = $filter_publish;
@@ -122,66 +303,63 @@ class AutoAltTextBasic {
         wp_reset_postdata();
     }
 
-    public function process_post_images() {
-        if (!isset($_POST['process_post_images_nonce']) || 
-            !wp_verify_nonce($_POST['process_post_images_nonce'], 'process_post_images_nonce')) {
-            wp_die('Invalid request');
-        }
+    public function ajax_process_post() {
+        check_ajax_referer(self::AJAX_NONCE_ACTION, 'nonce');
 
         if (!current_user_can('manage_options')) {
-            wp_die('Unauthorized access');
+            wp_send_json_error(array('message' => 'Unauthorized access'), 403);
         }
 
-        $post_ids = isset($_POST['post_ids']) && is_array($_POST['post_ids']) ? array_map('intval', $_POST['post_ids']) : array();
-
-        if (empty($post_ids)) {
-            wp_redirect(add_query_arg('message', 'no-posts-selected', admin_url('admin.php?page=auto-alt-text')));
-            exit;
+        $post_id = isset($_POST['post_id']) ? intval($_POST['post_id']) : 0;
+        if (!$post_id || !get_post($post_id)) {
+            wp_send_json_error(array('message' => 'Bài viết không hợp lệ'));
         }
 
-        foreach ($post_ids as $post_id) {
-            $this->update_post_image_alts($post_id);
+        if (get_post_meta($post_id, self::META_KEY_PROCESSED, true)) {
+            wp_send_json_success(array('skipped' => true, 'message' => 'Đã xử lý trước đó'));
         }
 
-        wp_redirect(add_query_arg('message', 'success', admin_url('admin.php?page=auto-alt-text')));
-        exit;
+        if (!$this->acquire_lock($post_id)) {
+            wp_send_json_error(array('message' => 'Bài viết đang được xử lý, vui lòng thử lại'));
+        }
+
+        $processed_images_count = $this->update_post_image_alts($post_id);
+        $this->release_lock($post_id);
+
+        wp_send_json_success(array(
+            'skipped' => false,
+            'images_count' => $processed_images_count,
+        ));
     }
 
-    public function reset_processed_posts() {
-        if (!isset($_POST['reset_processed_nonce']) || 
-            !wp_verify_nonce($_POST['reset_processed_nonce'], 'reset_processed_nonce')) {
-            wp_die('Invalid request');
-        }
+    public function ajax_reset_post() {
+        check_ajax_referer(self::AJAX_NONCE_ACTION, 'nonce');
 
         if (!current_user_can('manage_options')) {
-            wp_die('Unauthorized access');
+            wp_send_json_error(array('message' => 'Unauthorized access'), 403);
         }
 
-        $post_ids = isset($_POST['post_ids']) && is_array($_POST['post_ids']) ? array_map('intval', $_POST['post_ids']) : array();
-
-        if (empty($post_ids)) {
-            wp_redirect(add_query_arg('message', 'no-posts-selected', admin_url('admin.php?page=auto-alt-text')));
-            exit;
+        $post_id = isset($_POST['post_id']) ? intval($_POST['post_id']) : 0;
+        if (!$post_id || !get_post($post_id)) {
+            wp_send_json_error(array('message' => 'Bài viết không hợp lệ'));
         }
 
-        foreach ($post_ids as $post_id) {
-            delete_post_meta($post_id, self::META_KEY_PROCESSED);
-            delete_post_meta($post_id, self::META_KEY_PROCESSED_DATE);
-            delete_post_meta($post_id, self::META_KEY_IMAGES_COUNT);
-        }
+        delete_post_meta($post_id, self::META_KEY_PROCESSED);
+        delete_post_meta($post_id, self::META_KEY_PROCESSED_DATE);
+        delete_post_meta($post_id, self::META_KEY_IMAGES_COUNT);
 
-        wp_redirect(add_query_arg('message', 'reset_success', admin_url('admin.php?page=auto-alt-text')));
-        exit;
+        wp_send_json_success();
     }
 
     private function update_post_image_alts($post_id) {
         $post = get_post($post_id);
-        if (!$post) return;
+        if (!$post) return 0;
 
         $content = $post->post_content;
         $post_title = $post->post_title;
         $processed_images_count = 0;
         $replacements = array();
+        $image_redirects = array();
 
         $pattern = '/<img[^>]+>/i';
         preg_match_all($pattern, $content, $matches, PREG_OFFSET_CAPTURE);
@@ -200,14 +378,15 @@ class AutoAltTextBasic {
                 $old_image_url = $src_match[1] ?? '';
 
                 if ($old_image_url) {
-                    $new_image_url = $this->rename_image_file($old_image_url, $new_filename, $post_id);
-                    if ($new_image_url) {
+                    $rename_result = $this->rename_image_file($old_image_url, $new_filename, $post_id);
+                    if ($rename_result) {
                         $updated_img_tag = $this->update_alt_attribute($img_tag, $alt_text);
-                        $updated_img_tag = str_replace($old_image_url, $new_image_url, $updated_img_tag);
+                        $updated_img_tag = str_replace($old_image_url, $rename_result['url'], $updated_img_tag);
                         $replacements[$img_position] = array(
                             'length' => strlen($img_tag),
                             'new_tag' => $updated_img_tag
                         );
+                        $image_redirects[$rename_result['old_relative']] = $rename_result['new_relative'];
                         $processed_images_count++;
                     }
                 }
@@ -225,9 +404,17 @@ class AutoAltTextBasic {
             'post_content' => $content
         ));
 
+        if (!empty($image_redirects)) {
+            $map = get_option(self::OPTION_IMAGE_REDIRECTS, array());
+            $map = array_merge($map, $image_redirects);
+            update_option(self::OPTION_IMAGE_REDIRECTS, $map, false);
+        }
+
         update_post_meta($post_id, self::META_KEY_PROCESSED, true);
         update_post_meta($post_id, self::META_KEY_PROCESSED_DATE, current_time('mysql'));
         update_post_meta($post_id, self::META_KEY_IMAGES_COUNT, $processed_images_count);
+
+        return $processed_images_count;
     }
 
     private function remove_vietnamese_accents($str) {
@@ -321,7 +508,11 @@ class AutoAltTextBasic {
                 wp_update_attachment_metadata($attachment_id, $metadata);
             }
 
-            return str_replace($upload_dir['basedir'], $upload_dir['baseurl'], $new_image_path);
+            return array(
+                'url' => str_replace($upload_dir['basedir'], $upload_dir['baseurl'], $new_image_path),
+                'old_relative' => ltrim(str_replace($upload_dir['basedir'], '', $old_image_path), '/'),
+                'new_relative' => ltrim(str_replace($upload_dir['basedir'], '', $new_image_path), '/'),
+            );
         }
 
         return false;
@@ -432,65 +623,3 @@ class AutoAltTextBasic {
 }
 
 new AutoAltTextBasic();
-
-function create_plugin_stylesheet() {
-    $css_content = "
-    .status-processed {
-        color: #2fb344;
-        font-weight: bold;
-    }
-    .status-pending {
-        color: #666;
-    }
-    .post-status {
-        padding: 3px 8px;
-        border-radius: 3px;
-        font-size: 12px;
-    }
-    .post-status-publish {
-        background: #2fb344;
-        color: white;
-    }
-    .post-status-draft {
-        background: #666;
-        color: white;
-    }
-    .post-status-pending {
-        background: #f0ad4e;
-        color: white;
-    }
-    .post-status-private {
-        background: #5bc0de;
-        color: white;
-    }
-    .row-actions {
-        visibility: hidden;
-        font-size: 12px;
-        color: #666;
-        padding: 2px 0;
-    }
-    .row-actions a {
-        text-decoration: none;
-    }
-    tr:hover .row-actions {
-        visibility: visible;
-    }
-    .row-actions .edit a {
-        color: #0073aa;
-    }
-    .row-actions .view a {
-        color: #006505;
-    }
-    .row-actions .reset a {
-        color: #d63638;
-    }
-    ";
-    
-    $css_dir = plugin_dir_path(__FILE__) . 'css';
-    if (!file_exists($css_dir)) {
-        mkdir($css_dir, 0755, true);
-    }
-    
-    file_put_contents($css_dir . '/style.css', $css_content);
-}
-register_activation_hook(__FILE__, 'create_plugin_stylesheet');
